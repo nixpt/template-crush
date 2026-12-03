@@ -207,10 +207,10 @@ fn render_impl(tpl, ctx, escape_html) {
     return str.join(out, "")
 }
 
-fn template_render(tpl, ctx) {
+pub fn template_render(tpl, ctx) {
     return render_impl(tpl, ctx, false)
 }
 
-fn template_render_html(tpl, ctx) {
+pub fn template_render_html(tpl, ctx) {
     return render_impl(tpl, ctx, true)
 }
