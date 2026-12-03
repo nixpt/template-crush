@@ -25,5 +25,32 @@ fn main() {
         assert_eq(template_render(tpl2, ctx2), "facet=0.3;toml=0.1;", "object loop")
     })
 
+    suite_test(s, "literal braces next to tags (issue #1)", || {
+        let x = {"x": "X"}
+        assert_eq(template_render("a{{{{x}}}b", x), "a{Xb", "k=4 m=3")
+        assert_eq(template_render_html("a{{{{x}}}b", x), "a{Xb", "k=4 m=3 html")
+        assert_eq(template_render("a{{{{x}}}}b", x), "a{X}b", "k=4 m=4")
+        assert_eq(template_render_html("a{{{{x}}}}b", x), "a{X}b", "k=4 m=4 html")
+        assert_eq(template_render("a{{{v}}b", {"v": "V"}), "a{Vb", "k=3 m=2")
+        assert_eq(template_render_html("a{{{v}}b", {"v": "V"}), "a{Vb", "k=3 m=2 html")
+        assert_eq(template_render("a{{{x}}}}b", x), "aX}b", "k=3 m=4 unchanged")
+        assert_eq(template_render_html("a{{{x}}}}b", x), "aX}b", "k=3 m=4 html unchanged")
+        assert_eq(template_render("a{b:c}{{v}}", {"v": "V"}), "a{b:c}V", "css-like")
+        assert_eq(template_render_html("a{b:c}{{v}}", {"v": "V"}), "a{b:c}V", "css-like html")
+        assert_eq(template_render("{\"k\":{{v}}}", {"v": "V"}), "{\"k\":V}", "json-like")
+        assert_eq(template_render_html("{\"k\":{{v}}}", {"v": "V"}), "{\"k\":V}", "json-like html")
+        assert_eq(template_render("{{{{{x}}}}}", x), "{{X}}", "k=5 m=5")
+        assert_eq(template_render_html("{{{{{x}}}}}", x), "{{X}}", "k=5 m=5 html")
+        assert_eq(template_render("{{{x}}}", {"x": "<b>"}), "<b>", "plain raw")
+        assert_eq(template_render_html("{{{x}}} {{x}}", {"x": "<b>"}), "<b> &lt;b&gt;", "raw unescaped, double escaped in html")
+        assert_eq(template_render("{{#if a}}x{{{/if}}", {"a": true}), "x{", "brace before /if")
+        assert_eq(template_render_html("{{#if a}}x{{{/if}}", {"a": true}), "x{", "brace before /if html")
+        assert_eq(template_render("{{#if a}}x{{{else}}y{{/if}}", {"a": true}), "x{", "brace before else, then")
+        assert_eq(template_render("{{#if a}}x{{{else}}y{{/if}}", {"a": false}), "y", "brace before else, else")
+        assert_eq(template_render("{{#each xs}}{{this}}{{{/each}}", {"xs": ["a", "b"]}), "a{b{", "brace before /each")
+        assert_eq(template_render_html("{{#each xs}}{{this}}{{{/each}}", {"xs": ["a", "b"]}), "a{b{", "brace before /each html")
+        assert_eq(template_render("{{#if a}}{{{#if b}}y{{/if}}{{/if}}", {"a": true, "b": true}), "{y", "brace before nested #if")
+    })
+
     suite_run(s, "text", "")
 }
