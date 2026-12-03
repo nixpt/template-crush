@@ -1,0 +1,11 @@
+[capsule]
+name        = "template"
+version     = "0.1.0"
+description = "Pure-Crush lightweight template engine (zero capabilities): {{var}}, dotted paths, {{{raw}}}, HTML escaping, {{#if}}...{{else}}...{{/if}}, and {{#each}} loops."
+entry       = "src/template.crush"
+language    = "crush"
+category    = "library"
+
+[capabilities]
+required = []
+optional = []

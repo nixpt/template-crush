@@ -1,0 +1,29 @@
+import template { template_render, template_render_html, html_escape }
+import crush_test { suite_new, suite_test, suite_run, assert_eq }
+
+fn main() {
+    let s = suite_new("template.crush", "tests/test_template.crush")
+
+    suite_test(s, "variable interpolation, dotted paths, and HTML escaping", || {
+        let ctx = {"user": {"name": "<Ada>"}, "raw_html": "<b>ok</b>"}
+        assert_eq(template_render("Hi {{ user.name }}!", ctx), "Hi <Ada>!", "raw text render")
+        assert_eq(template_render_html("Hi {{ user.name }} {{{ raw_html }}}", ctx), "Hi &lt;Ada&gt; <b>ok</b>", "html escape + raw triple brace")
+        assert_eq(html_escape("a&b\"c'd"), "a&amp;b&quot;c&#39;d", "html_escape")
+    })
+
+    suite_test(s, "conditionals {{#if}}...{{else}}...{{/if}}", || {
+        let tpl = "{{#if ok}}PASS{{else}}FAIL{{/if}}"
+        assert_eq(template_render(tpl, {"ok": true}), "PASS", "true branch")
+        assert_eq(template_render(tpl, {"ok": false}), "FAIL", "else branch")
+    })
+
+    suite_test(s, "loops {{#each}} with scalars, objects, and @index", || {
+        let tpl1 = "{{#each items}}[{{@index}}:{{this}}]{{/each}}"
+        assert_eq(template_render(tpl1, {"items": ["a", "b", "c"]}), "[0:a][1:b][2:c]", "scalar loop")
+        let tpl2 = "{{#each deps}}{{name}}={{ver}};{{/each}}"
+        let ctx2 = {"deps": [{"name": "facet", "ver": "0.3"}, {"name": "toml", "ver": "0.1"}]}
+        assert_eq(template_render(tpl2, ctx2), "facet=0.3;toml=0.1;", "object loop")
+    })
+
+    suite_run(s, "text", "")
+}

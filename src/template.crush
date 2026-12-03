@@ -1,0 +1,216 @@
+// ============================================================================
+// template.crush — Pure-Crush Template Engine (Zero Capabilities)
+// ============================================================================
+// Syntax:
+//   - {{ var }} / {{ user.name }}        : interpolated (HTML-escaped in _html)
+//   - {{{ var }}}                        : raw unescaped interpolation
+//   - {{#if cond}}...{{else}}...{{/if}}  : conditional block
+//   - {{#each items}}...{{this}}...{{/each}} : loop (exposes this, @index, and item fields)
+//
+// API:
+//   - template_render(tpl, ctx)          -> raw text rendering
+//   - template_render_html(tpl, ctx)     -> HTML-escaped rendering
+//   - html_escape(text)                  -> escapes &, <, >, ", '
+// ============================================================================
+
+fn tpl_map_has(m, key) {
+    let ks = collections.keys(m)
+    for i in 0..len(ks) {
+        if ks[i] == key {
+            return true
+        }
+    }
+    return false
+}
+
+fn html_escape(s) {
+    let r = str.replace(s, "&", "&amp;")
+    r = str.replace(r, "<", "&lt;")
+    r = str.replace(r, ">", "&gt;")
+    r = str.replace(r, "\"", "&quot;")
+    r = str.replace(r, "'", "&#39;")
+    return r
+}
+
+fn resolve_path(ctx, path) {
+    let segs = str.split(str.trim(path), ".")
+    let cur = ctx
+    for i in 0..len(segs) {
+        let seg = segs[i]
+        if conv.type_of(cur) != "map" || not tpl_map_has(cur, seg) {
+            return {"found": false, "value": ""}
+        }
+        cur = cur[seg]
+    }
+    return {"found": true, "value": cur}
+}
+
+fn is_truthy(res) {
+    if not res.found {
+        return false
+    }
+    let v = res.value
+    let t = conv.type_of(v)
+    if t == "null" {
+        return false
+    }
+    if t == "bool" {
+        return v
+    }
+    if t == "int" {
+        return v != 0
+    }
+    if t == "float" {
+        return v != 0.0
+    }
+    if t == "string" {
+        return str.len(v) > 0
+    }
+    if t == "array" {
+        return len(v) > 0
+    }
+    return true
+}
+
+// Find matching closing tag (respecting nested blocks of the same open_prefix).
+// Returns {"close_start": Int, "close_end": Int, "else_start": Int, "else_end": Int}.
+fn find_block_bounds(tpl, from_pos, open_prefix, close_tag) {
+    let n = str.len(tpl)
+    let pos = from_pos
+    let depth = 0
+    let else_start = -1
+    let else_end = -1
+    while pos < n {
+        let rem = str.substring(tpl, pos, n)
+        let idx = str.index_of(rem, "{{")
+        if idx < 0 {
+            throw "unclosed template block: expected " + close_tag
+        }
+        let tag_start = pos + idx
+        let after = str.substring(tpl, tag_start + 2, n)
+        let end_rel = str.index_of(after, "}}")
+        if end_rel < 0 {
+            throw "unterminated template tag at offset " + conv.to_str(tag_start)
+        }
+        let tag_end = tag_start + 2 + end_rel + 2
+        let tag_body = str.trim(str.substring(tpl, tag_start + 2, tag_start + 2 + end_rel))
+        if str.starts_with(tag_body, open_prefix) == 1 {
+            depth = depth + 1
+        } else {
+            if tag_body == close_tag {
+                if depth == 0 {
+                    return {"close_start": tag_start, "close_end": tag_end, "else_start": else_start, "else_end": else_end}
+                }
+                depth = depth - 1
+            } else {
+                if depth == 0 && tag_body == "else" && else_start < 0 {
+                    else_start = tag_start
+                    else_end = tag_end
+                }
+            }
+        }
+        pos = tag_end
+    }
+    throw "unclosed template block: expected " + close_tag
+}
+
+fn render_impl(tpl, ctx, escape_html) {
+    let out = []
+    let n = str.len(tpl)
+    let pos = 0
+    while pos < n {
+        let rem = str.substring(tpl, pos, n)
+        let idx = str.index_of(rem, "{{")
+        if idx < 0 {
+            out.push(rem)
+            break
+        }
+        if idx > 0 {
+            out.push(str.substring(tpl, pos, pos + idx))
+        }
+        let tag_start = pos + idx
+        // Raw triple-brace {{{ expr }}}
+        if tag_start + 2 < n && str.char_at(tpl, tag_start + 2) == "{" {
+            let after3 = str.substring(tpl, tag_start + 3, n)
+            let end3 = str.index_of(after3, "}}}")
+            if end3 < 0 {
+                throw "unterminated {{{ tag"
+            }
+            let expr = str.trim(str.substring(tpl, tag_start + 3, tag_start + 3 + end3))
+            let r = resolve_path(ctx, expr)
+            if r.found {
+                out.push(conv.to_str(r.value))
+            }
+            pos = tag_start + 3 + end3 + 3
+            continue
+        }
+        let after = str.substring(tpl, tag_start + 2, n)
+        let end_rel = str.index_of(after, "}}")
+        if end_rel < 0 {
+            throw "unterminated {{ tag"
+        }
+        let tag_end = tag_start + 2 + end_rel + 2
+        let tag_body = str.trim(str.substring(tpl, tag_start + 2, tag_start + 2 + end_rel))
+
+        // {{#if expr}}
+        if str.starts_with(tag_body, "#if ") == 1 {
+            let cond_expr = str.trim(str.substring(tag_body, 4, str.len(tag_body)))
+            let bounds = find_block_bounds(tpl, tag_end, "#if ", "/if")
+            let cond_ok = is_truthy(resolve_path(ctx, cond_expr))
+            if cond_ok {
+                let end_then = bounds.close_start
+                if bounds.else_start >= 0 {
+                    end_then = bounds.else_start
+                }
+                out.push(render_impl(str.substring(tpl, tag_end, end_then), ctx, escape_html))
+            } else {
+                if bounds.else_start >= 0 {
+                    out.push(render_impl(str.substring(tpl, bounds.else_end, bounds.close_start), ctx, escape_html))
+                }
+            }
+            pos = bounds.close_end
+            continue
+        }
+
+        // {{#each expr}}
+        if str.starts_with(tag_body, "#each ") == 1 {
+            let list_expr = str.trim(str.substring(tag_body, 6, str.len(tag_body)))
+            let bounds = find_block_bounds(tpl, tag_end, "#each ", "/each")
+            let body_tpl = str.substring(tpl, tag_end, bounds.close_start)
+            let lr = resolve_path(ctx, list_expr)
+            if lr.found && conv.type_of(lr.value) == "array" {
+                let items = lr.value
+                for i in 0..len(items) {
+                    let item = items[i]
+                    let child_ctx = collections.merge(ctx, {"this": item, "@index": i})
+                    if conv.type_of(item) == "map" {
+                        child_ctx = collections.merge(child_ctx, item)
+                    }
+                    out.push(render_impl(body_tpl, child_ctx, escape_html))
+                }
+            }
+            pos = bounds.close_end
+            continue
+        }
+
+        // Plain variable {{ expr }}
+        let vr = resolve_path(ctx, tag_body)
+        if vr.found {
+            let txt = conv.to_str(vr.value)
+            if escape_html {
+                txt = html_escape(txt)
+            }
+            out.push(txt)
+        }
+        pos = tag_end
+    }
+    return str.join(out, "")
+}
+
+fn template_render(tpl, ctx) {
+    return render_impl(tpl, ctx, false)
+}
+
+fn template_render_html(tpl, ctx) {
+    return render_impl(tpl, ctx, true)
+}
