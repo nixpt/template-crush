@@ -94,7 +94,7 @@ fn find_block_bounds(tpl, from_pos, open_prefix, close_tag) {
         }
         let tag_end = tag_start + 2 + end_rel + 2
         let tag_body = str.trim(str.substring(tpl, tag_start + 2, tag_start + 2 + end_rel))
-        if str.starts_with(tag_body, open_prefix) == 1 {
+        if str.starts_with(tag_body, open_prefix) {
             depth = depth + 1
         } else {
             if tag_body == close_tag {
@@ -153,7 +153,7 @@ fn render_impl(tpl, ctx, escape_html) {
         let tag_body = str.trim(str.substring(tpl, tag_start + 2, tag_start + 2 + end_rel))
 
         // {{#if expr}}
-        if str.starts_with(tag_body, "#if ") == 1 {
+        if str.starts_with(tag_body, "#if ") {
             let cond_expr = str.trim(str.substring(tag_body, 4, str.len(tag_body)))
             let bounds = find_block_bounds(tpl, tag_end, "#if ", "/if")
             let cond_ok = is_truthy(resolve_path(ctx, cond_expr))
@@ -173,7 +173,7 @@ fn render_impl(tpl, ctx, escape_html) {
         }
 
         // {{#each expr}}
-        if str.starts_with(tag_body, "#each ") == 1 {
+        if str.starts_with(tag_body, "#each ") {
             let list_expr = str.trim(str.substring(tag_body, 6, str.len(tag_body)))
             let bounds = find_block_bounds(tpl, tag_end, "#each ", "/each")
             let body_tpl = str.substring(tpl, tag_end, bounds.close_start)
