@@ -72,6 +72,39 @@ fn is_truthy(res) {
     return true
 }
 
+// Count consecutive `ch` characters in tpl starting at pos.
+fn run_len(tpl, pos, ch) {
+    let n = str.len(tpl)
+    let p = pos
+    while p < n && str.char_at(tpl, p) == ch {
+        p = p + 1
+    }
+    return p - pos
+}
+
+// Parse the tag whose "{{" run starts at run_start (first "{" of the run).
+// k = run of "{" there; m = run of "}" at the first "}}" after it.
+//   k >= 3 and m >= 3 -> raw {{{ }}} tag: k-3 literal "{", consume 3 "}".
+//   otherwise         -> normal {{ }} tag: k-2 literal "{", consume 2 "}".
+// Returns {"ok", "k", "raw", "lit", "start" (real tag start, after the literal
+// braces), "body" (trimmed), "tag_end"}; ok=false if there is no closing "}}".
+fn parse_tag(tpl, run_start) {
+    let n = str.len(tpl)
+    let k = run_len(tpl, run_start, "{")
+    let body_start = run_start + k
+    let rel = str.index_of(str.substring(tpl, body_start, n), "}}")
+    if rel < 0 {
+        return {"ok": false, "k": k}
+    }
+    let close = body_start + rel
+    let m = run_len(tpl, close, "}")
+    let body = str.trim(str.substring(tpl, body_start, close))
+    if k >= 3 && m >= 3 {
+        return {"ok": true, "k": k, "raw": true, "lit": k - 3, "start": run_start + k - 3, "body": body, "tag_end": close + 3}
+    }
+    return {"ok": true, "k": k, "raw": false, "lit": k - 2, "start": run_start + k - 2, "body": body, "tag_end": close + 2}
+}
+
 // Find matching closing tag (respecting nested blocks of the same open_prefix).
 // Returns {"close_start": Int, "close_end": Int, "else_start": Int, "else_end": Int}.
 fn find_block_bounds(tpl, from_pos, open_prefix, close_tag) {
@@ -86,14 +119,19 @@ fn find_block_bounds(tpl, from_pos, open_prefix, close_tag) {
         if idx < 0 {
             throw "unclosed template block: expected " + close_tag
         }
-        let tag_start = pos + idx
-        let after = str.substring(tpl, tag_start + 2, n)
-        let end_rel = str.index_of(after, "}}")
-        if end_rel < 0 {
-            throw "unterminated template tag at offset " + conv.to_str(tag_start)
+        let run_start = pos + idx
+        let t = parse_tag(tpl, run_start)
+        if not t.ok {
+            throw "unterminated template tag at offset " + conv.to_str(run_start)
         }
-        let tag_end = tag_start + 2 + end_rel + 2
-        let tag_body = str.trim(str.substring(tpl, tag_start + 2, tag_start + 2 + end_rel))
+        let tag_start = t.start
+        let tag_end = t.tag_end
+        let tag_body = t.body
+        if t.raw {
+            // {{{ raw }}} is an interpolation, never a block tag
+            pos = tag_end
+            continue
+        }
         if str.starts_with(tag_body, open_prefix) {
             depth = depth + 1
         } else {
@@ -125,32 +163,31 @@ fn render_impl(tpl, ctx, escape_html) {
             out.push(rem)
             break
         }
-        if idx > 0 {
-            out.push(str.substring(tpl, pos, pos + idx))
-        }
-        let tag_start = pos + idx
-        // Raw triple-brace {{{ expr }}}
-        if tag_start + 2 < n && str.char_at(tpl, tag_start + 2) == "{" {
-            let after3 = str.substring(tpl, tag_start + 3, n)
-            let end3 = str.index_of(after3, "}}}")
-            if end3 < 0 {
+        let run_start = pos + idx
+        let t = parse_tag(tpl, run_start)
+        if not t.ok {
+            if t.k >= 3 {
                 throw "unterminated {{{ tag"
             }
-            let expr = str.trim(str.substring(tpl, tag_start + 3, tag_start + 3 + end3))
-            let r = resolve_path(ctx, expr)
+            throw "unterminated {{ tag"
+        }
+        // text before the tag, plus any literal "{" that precede it
+        let lead = str.substring(tpl, pos, t.start)
+        if str.len(lead) > 0 {
+            out.push(lead)
+        }
+        let tag_start = t.start
+        let tag_end = t.tag_end
+        let tag_body = t.body
+        // Raw triple-brace {{{ expr }}}
+        if t.raw {
+            let r = resolve_path(ctx, tag_body)
             if r.found {
                 out.push(conv.to_str(r.value))
             }
-            pos = tag_start + 3 + end3 + 3
+            pos = tag_end
             continue
         }
-        let after = str.substring(tpl, tag_start + 2, n)
-        let end_rel = str.index_of(after, "}}")
-        if end_rel < 0 {
-            throw "unterminated {{ tag"
-        }
-        let tag_end = tag_start + 2 + end_rel + 2
-        let tag_body = str.trim(str.substring(tpl, tag_start + 2, tag_start + 2 + end_rel))
 
         // {{#if expr}}
         if str.starts_with(tag_body, "#if ") {
