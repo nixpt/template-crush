@@ -23,7 +23,8 @@ fn tpl_map_has(m, key) {
     return false
 }
 
-fn html_escape(s) {
+/// Escape & < > " and ' for HTML text and attribute values.
+pub fn html_escape(s) {
     let r = str.replace(s, "&", "&amp;")
     r = str.replace(r, "<", "&lt;")
     r = str.replace(r, ">", "&gt;")
